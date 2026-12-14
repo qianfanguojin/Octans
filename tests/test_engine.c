@@ -4820,28 +4820,35 @@ static void test_leobog_lbm1pro(void) {
     ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
     octans_reading_init(&r);
     ASSERT_TRUE(octans_proto_parse_lbm1pro(lb, 33, &r));
-    octans_lbm1pro_track(1, lb, 1000, &r);
-    octans_lbm1pro_track(1, lb, 90999, &r);
+    octans_lbm1pro_track_ex(1, lb, 1000, 0, &r);
+    octans_lbm1pro_track_ex(1, lb, 90999, 0, &r);
     ASSERT_TRUE(!r.asleep);
-    octans_lbm1pro_track(1, lb, 91000, &r);
+    /* Frozen frame alone is not proof of sleep: the pointer was just moving. */
+    octans_lbm1pro_track_ex(1, lb, 91000, 90500, &r);
+    ASSERT_TRUE(!r.asleep);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    /* Activity older than the hold window stops counting again. */
+    octans_lbm1pro_track_ex(1, lb, 181000, 90500, &r);
+    ASSERT_TRUE(r.asleep);
+    octans_lbm1pro_track_ex(1, lb, 271000, 0, &r);
     ASSERT_TRUE(r.asleep && r.cached_reading && !r.offline);
     ASSERT_EQ_INT(OCTANS_PWR_SLEEPING, r.power_state);
     ASSERT_EQ_INT(87, r.battery_percent);
     octans_reading_init(&r);
     ASSERT_TRUE(octans_proto_parse_lbm1pro(lb, 33, &r));
-    octans_lbm1pro_track(2, lb, 92000, &r);
+    octans_lbm1pro_track_ex(2, lb, 92000, 0, &r);
     ASSERT_TRUE(!r.asleep);
     memcpy(m, lb, sizeof(m));
     m[21] ^= 1;
-    octans_lbm1pro_track(1, m, 93000, &r);
+    octans_lbm1pro_track_ex(1, m, 93000, 0, &r);
     ASSERT_TRUE(!r.asleep);
     r.offline = 1;
-    octans_lbm1pro_track(1, m, 94000, &r);
+    octans_lbm1pro_track_ex(1, m, 94000, 0, &r);
     r.offline = 0;
-    octans_lbm1pro_track(1, m, 195000, &r);
+    octans_lbm1pro_track_ex(1, m, 195000, 0, &r);
     ASSERT_TRUE(!r.asleep);
-    for (unsigned i = 3; i < 12; ++i) octans_lbm1pro_track(i, m, 200000+i, &r);
-    octans_lbm1pro_track(1, m, 300000, &r);
+    for (unsigned i = 3; i < 12; ++i) octans_lbm1pro_track_ex(i, m, 200000 + i, 0, &r);
+    octans_lbm1pro_track_ex(1, m, 300000, 0, &r);
     ASSERT_TRUE(!r.asleep);
 }
 

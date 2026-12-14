@@ -4888,10 +4888,35 @@ int octans_proto_parse_lbm1pro(const uint8_t *buf, size_t len, octans_proto_read
     return 1;
 }
 
-/* A sleeping receiver replays the entire packet, including the live toggle.
- * Hash the existing physical group key. No path copies or extra polls. */
-void octans_lbm1pro_track(uint32_t id, const uint8_t frame[33], uint64_t now,
-                          octans_proto_reading_t *out) {
+/* The vendor frame only refreshes on state events (battery, charging, DPI).
+ * Pointer motion never changes it, so an identical frame must not mean the
+ * device is asleep: the host pointer has to be still for the same window. */
+#define LBM1PRO_ACTIVITY_HOLD_MS 5000u
+
+static uint64_t lbm1pro_host_activity_ms(void) {
+    static POINT prev;
+    static int prev_btn = -1;
+    static uint64_t active_ms;
+    static int primed;
+    POINT p;
+    int btn = ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) ? 1 : 0) |
+              ((GetAsyncKeyState(VK_RBUTTON) & 0x8000) ? 2 : 0) |
+              ((GetAsyncKeyState(VK_MBUTTON) & 0x8000) ? 4 : 0);
+    if (!GetCursorPos(&p)) return active_ms;
+    if (!primed) {
+        primed = 1;
+        prev = p;
+        prev_btn = btn;
+        return 0;
+    }
+    if (p.x != prev.x || p.y != prev.y || btn != prev_btn) active_ms = GetTickCount64();
+    prev = p;
+    prev_btn = btn;
+    return active_ms;
+}
+
+void octans_lbm1pro_track_ex(uint32_t id, const uint8_t frame[33], uint64_t now,
+                             uint64_t activity_ms, octans_proto_reading_t *out) {
     typedef struct { uint64_t since, seen; uint32_t id; uint8_t last[33]; } sample_t;
     static sample_t samples[4];
     if (!id || !frame || !out) return;
@@ -4904,7 +4929,10 @@ void octans_lbm1pro_track(uint32_t id, const uint8_t frame[33], uint64_t now,
         if (slot->id == id) slot->id = 0;
         return;
     }
-    if (slot->id != id || now - slot->seen > 310000u || memcmp(slot->last, frame, 33u)) {
+    int host_active = activity_ms && activity_ms <= now &&
+                      now - activity_ms <= LBM1PRO_ACTIVITY_HOLD_MS;
+    if (slot->id != id || now - slot->seen > 310000u || memcmp(slot->last, frame, 33u) ||
+        host_active) {
         slot->id = id;
         slot->since = now;
         memcpy(slot->last, frame, 33u);
@@ -4914,6 +4942,11 @@ void octans_lbm1pro_track(uint32_t id, const uint8_t frame[33], uint64_t now,
         out->power_state = OCTANS_PWR_SLEEPING;
     }
     slot->seen = now;
+}
+
+void octans_lbm1pro_track(uint32_t id, const uint8_t frame[33], uint64_t now,
+                          octans_proto_reading_t *out) {
+    octans_lbm1pro_track_ex(id, frame, now, lbm1pro_host_activity_ms(), out);
 }
 
 /* ---- Exact-receiver vendor status readers ----

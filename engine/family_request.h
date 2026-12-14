@@ -373,6 +373,10 @@ int octans_proto_parse_aula_sc580(const uint8_t *buf, size_t len, octans_proto_r
 int octans_proto_parse_lbm1pro(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 void octans_lbm1pro_track(uint32_t id, const uint8_t frame[33], uint64_t now,
                           octans_proto_reading_t *out);
+/* Same decision with an explicit host-pointer activity timestamp, so tests
+ * never depend on the machine's real cursor. */
+void octans_lbm1pro_track_ex(uint32_t id, const uint8_t frame[33], uint64_t now,
+                             uint64_t activity_ms, octans_proto_reading_t *out);
 
 int octans_proto_parse_indep(const uint8_t *buf,
                              size_t len,
